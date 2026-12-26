@@ -126,7 +126,7 @@ const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
 const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 const baht=n=>(S.hide?'฿••••':(n<0?'-':'')+'฿'+Math.abs(Math.round(n)).toLocaleString('en-US'));
 
-const blank=()=>({v:3,ready:false,name:'',salary:0,payday:30,save:0,workDays:22,hours:8,theme:'auto',hide:false,roll:false,expenses:[],bills:[],goals:[],wishes:[],ef:0,efMonths:6,savedByNo:0,cycle:'',carry:0,extra:0,manual:null,history:{},caps:{},confirmed:'',trial:'',noPet:false,pal:'mint'});
+const blank=()=>({v:3,ready:false,name:'',salary:0,payday:30,save:0,workDays:22,hours:8,theme:'auto',hide:false,roll:false,expenses:[],bills:[],goals:[],wishes:[],ef:0,efMonths:6,savedByNo:0,cycle:'',carry:0,extra:0,manual:null,history:{},caps:{},confirmed:'',trial:'',noPet:false,pal:'mint',alloc:null});
 let S=blank(), tab='home', whatIf=null, slide=false, store=null;
 
 /* ---------- รอบเงินเดือน ---------- */
@@ -142,7 +142,7 @@ const liveBills=c=>S.bills.filter(b=>b.left===null||b.left>0||b.paid===c.key);
 function calc(){
   const c=cycle(), ex=S.expenses.filter(e=>inCycle(e,c)), bills=liveBills(c);
   const fixed=sum(bills,b=>b.amt), spent=sum(ex,e=>e.amt), income=S.salary+S.extra;
-  let pool=income+S.carry-fixed-S.save, used=spent;
+  let pool=income+S.carry-fixed-allocFixed()-saveAmt(), used=spent;
   if(S.manual&&S.manual.key===c.key){pool=S.manual.left;used=sum(ex.filter(e=>e.ts>S.manual.ts),e=>e.amt)}
   const left=pool-used, spentToday=sum(ex.filter(e=>e.date===ymd(today())),e=>e.amt);
   const perDay=Math.max(0,(left+spentToday)/c.days), todayLeft=perDay-spentToday;
@@ -157,8 +157,8 @@ function rollCycle(){
     const prev=S.expenses.filter(e=>e.date>=S.cycle&&e.date<c.key);
     const spent=sum(prev,e=>e.amt), fixed=sum(S.bills.filter(b=>b.left===null||b.left>0||b.paid===S.cycle),b=>b.amt);
     const manual=S.manual&&S.manual.key===S.cycle;
-    const left=manual?S.manual.left-sum(prev.filter(e=>e.ts>S.manual.ts),e=>e.amt):S.salary+S.extra+S.carry-fixed-S.save-spent;
-    S.history[S.cycle]={income:S.salary+S.extra,fixed,save:S.save,spent,left};
+    const left=manual?S.manual.left-sum(prev.filter(e=>e.ts>S.manual.ts),e=>e.amt):S.salary+S.extra+S.carry-fixed-allocFixed()-saveAmt()-spent;
+    S.history[S.cycle]={income:S.salary+S.extra,fixed:fixed+allocFixed(),save:saveAmt(),spent,left};
     S.carry=S.roll&&left>0?Math.round(left):0;
   }
   S.cycle=c.key;S.extra=0;S.manual=null;return true;
@@ -254,6 +254,51 @@ const pro=()=>paid()||trialLeft()>0;
 const proText=()=>paid()?'PRO ถึง '+thDate(new Date(proUntil+'T00:00'),{day:'numeric',month:'short',year:'2-digit'}):trialLeft()?'ทดลอง PRO ฟรี เหลือ '+trialLeft()+' วัน':'ใช้แบบฟรี';
 const lockCard=(title,text)=>`<div class="card hero">${pet('calm')}<h2 style="margin-top:8px">${title}</h2><p class="sm muted" style="margin-bottom:14px">${text}</p><button class="btn p w" data-a="upgrade">ปลดล็อก PRO ${PAY.price} บาท/เดือน</button></div>`;
 
+/* ---------- แบ่งเงินเดือนเป็นเปอร์เซ็นต์ ---------- */
+const allocs=()=>S.alloc||[
+  {id:'room',name:'ค่าห้อง',pct:0,save:false},{id:'power',name:'ค่าไฟ',pct:0,save:false},{id:'water',name:'ค่าน้ำ',pct:0,save:false},
+  {id:'save',name:'เงินออม',pct:S.salary?S.save/S.salary*100:10,save:true}];
+const amtOf=a=>Math.round((S.salary+S.extra)*a.pct/100);
+const saveAmt=()=>sum(allocs().filter(a=>a.save),amtOf);
+const allocFixed=()=>sum(allocs().filter(a=>!a.save),amtOf);
+const r1=n=>Math.round(n*10)/10;
+let draft=[];
+function allocCard(k){
+  const manual=S.manual&&S.manual.key===k.c.key, rest=k.income-k.fixed-allocFixed()-saveAmt();
+  const P=n=>k.income?n/k.income*100:0;
+  const line=(name,pct,amt)=>`<div class="row"><span class="g">${name}</span><span class="muted sm">${r1(pct)}%</span><b style="min-width:80px;text-align:right">${baht(amt)}</b></div>`;
+  return `<div class="card"><div class="split"><h2>แบ่งเงินเดือน</h2><button class="btn sm p" data-a="alloc">✏️ แก้ไข</button></div>
+  ${allocs().map(a=>line(esc(a.name)+(a.save?' 🌱':''),a.pct,amtOf(a))).join('')}${k.fixed?line('บิล/ผ่อน',P(k.fixed),k.fixed):''}${line('<b>เหลือใช้รายวัน</b>',P(rest),rest)}
+  ${manual?'<p class="sm warn" style="margin-top:8px">รอบนี้คิดจากยอดเงินเหลือที่คุณกรอกเอง สัดส่วนจึงยังไม่กระทบยอดรายวัน</p><button class="btn sm" style="margin-top:6px" data-a="useAlloc">คิดจากสัดส่วนแทน</button>':''}</div>`;
+}
+function allocSheet(){
+  open(`<h2>แบ่งเงินเดือน</h2><p class="muted sm">ใส่เป็น % หรือบาทก็ได้ · รายการที่ใส่ตรงนี้แล้ว ไม่ต้องใส่ซ้ำในหน้าบิล</p>
+  ${draft.map((a,i)=>`<div style="padding:10px 0;border-bottom:2px dashed var(--line)">
+    <div style="display:flex;gap:8px"><input class="in" data-al="name" data-i="${i}" value="${esc(a.name)}" maxlength="30" aria-label="ชื่อรายการ" placeholder="ชื่อรายการ"><button class="btn sm del" data-a="alDel" data-p="${i}">ลบ</button></div>
+    <div style="display:grid;grid-template-columns:1fr 1.3fr;gap:8px;margin-top:8px"><label style="margin:0">เปอร์เซ็นต์<input class="in" inputmode="decimal" data-al="pct" data-i="${i}" value="${a.pct?r1(a.pct):''}" placeholder="0"></label><label style="margin:0">บาท<input class="in" inputmode="decimal" data-al="amt" data-i="${i}" value="${a.pct?amtOf(a):''}" placeholder="0"></label></div>
+    <label class="check" style="margin:8px 0 0"><input type="checkbox" data-al="save" data-i="${i}" ${a.save?'checked':''}> เป็นเงินออม</label></div>`).join('')}
+  <button class="btn w" style="margin-top:12px" data-a="alAdd">＋ เพิ่มรายการ</button><p id="al-sum" class="sm" style="margin-top:10px;text-align:center"></p>
+  <div class="two"><button class="btn" data-a="close">ยกเลิก</button><button class="btn p" data-a="saveAlloc">บันทึก</button></div>`);
+  allocSum();
+}
+function allocSum(){
+  const used=sum(draft,a=>a.pct), bills=sum(liveBills(cycle()),b=>b.amt), rest=S.salary+S.extra-sum(draft,amtOf)-bills;
+  const e=$('#al-sum'); e.className='sm '+(rest<0?'bad':'ok');
+  e.textContent='แบ่งไปแล้ว '+r1(used)+'%'+(bills?' + บิล '+baht(bills):'')+(rest<0?' · เกินเงินเดือน '+baht(-rest):' · เหลือใช้รายวัน '+baht(rest));
+}
+document.addEventListener('input',e=>{
+  const f=e.target.dataset.al; if(!f)return;
+  const i=e.target.dataset.i, a=draft[i], inc=S.salary+S.extra;
+  if(f==='name')a.name=e.target.value;
+  else if(f==='save')a.save=e.target.checked;
+  else{
+    a.pct=f==='pct'?num(e.target.value):inc?num(e.target.value)/inc*100:0;
+    const other=f==='pct'?'amt':'pct';
+    dlg.querySelector(`[data-al="${other}"][data-i="${i}"]`).value=a.pct?(other==='amt'?amtOf(a):r1(a.pct)):'';
+  }
+  allocSum();
+});
+
 /* ---------- หน้าจอ ---------- */
 const I={home:'<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',bill:'<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6"/>',goal:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/>',bag:'<path d="M5 8h14l-1 13H6zM9 8a3 3 0 0 1 6 0"/>',gear:'<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5"/><circle cx="15" cy="17" r="2.5"/>',eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',check:'<path d="M5 12l5 5 9-10"/>'};
 const icon=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
@@ -299,7 +344,8 @@ function vHome(){
     <div class="track ${k.left<0?'over':''}"><i style="width:${pct}%"></i></div>
     <div class="split sub"><span>ใช้ไป ${baht(k.used)}</span><span>${k.left<0?'ติดลบ':'เหลือ'} ${baht(Math.abs(k.left))}</span></div></div>
   ${paid()?'':`<button class="card" data-a="upgrade" style="display:block;width:100%;padding:11px;text-align:center"><b>⭐ ${proText()}</b> <span class="muted sm">· ดูแพ็กเกจ</span></button>`}
-  <div class="tiles"><button class="tile" data-a="settings"><small>เงินเข้า</small><b>${baht(k.income)}</b></button><button class="tile" data-a="tab" data-p="bill"><small>บิล/ผ่อน</small><b>${baht(k.fixed)}</b></button><button class="tile" data-a="settings"><small>กันไว้ออม</small><b>${baht(S.save)}</b></button></div>
+  <div class="tiles"><button class="tile" data-a="settings"><small>เงินเข้า</small><b>${baht(k.income)}</b></button><button class="tile" data-a="tab" data-p="bill"><small>บิล/ผ่อน</small><b>${baht(k.fixed)}</b></button><button class="tile" data-a="alloc"><small>กันไว้ออม</small><b>${baht(saveAmt())}</b></button></div>
+  ${allocCard(k)}
   ${pro()?`<div class="card"><h2>ลองเลื่อน: ถ้าใช้วันละ <span id="wi-v"></span></h2><label for="wi-n" style="margin-top:0">พิมพ์จำนวนเงินต่อวัน (บาท)</label><input id="wi-n" class="in money" inputmode="decimal" autocomplete="off" value="${whatIf}"><div class="wi-bar"><input id="wi" type="range" min="0" max="${max}" step="10" value="${whatIf}" aria-label="หลอดใช้จ่ายต่อวัน" ${slide?'':'disabled'}><button class="btn sm" data-a="slide" aria-pressed="${slide}">${slide?'🔓 ล็อกหลอด':'🔒 ปลดล็อก'}</button></div><div id="wi-out"></div>${k.avg!==null?`<p class="muted sm">รอบนี้คุณใช้เฉลี่ยวันละ ${baht(k.avg)}</p>`:''}</div>`:`<button class="card" data-a="upgrade" style="display:block;width:100%;text-align:left"><h2>🔒 ลองเลื่อนดูว่าเงินจะหมดวันไหน</h2><span class="muted sm">ฟีเจอร์ PRO</span></button>`}
   ${due.length?`<div class="card"><div class="split"><h2>บิลที่ยังไม่จ่าย</h2><button class="btn sm" data-a="tab" data-p="bill">ดูทั้งหมด</button></div>${[...due].sort((a,b)=>dueDate(a,k.c)-dueDate(b,k.c)).slice(0,3).map(b=>billRow(b,k.c)).join('')}</div>`:''}
   ${cats.length?`<div class="card"><h2>รอบนี้หมดไปกับอะไร</h2>${cats.map(([id,v])=>{const cap=S.caps[id];return `<button class="row" data-a="cap" data-p="${id}"><span class="em">${CATS[id][0]}</span><span class="g">${CATS[id][1]}<span class="track ${cap&&v>cap?'over':''}" style="display:block;margin-top:5px"><i style="width:${Math.min(100,v/(cap||k.spent||1)*100)}%"></i></span><small>${cap?'เพดาน '+baht(cap):'แตะเพื่อตั้งเพดาน'}</small></span><b>${baht(v)}</b></button>`}).join('')}</div>`:''}
@@ -332,12 +378,12 @@ function vBills(){
   <button class="btn p w" data-a="bill">＋ เพิ่มรายการ</button>`;
 }
 function vGoals(){
-  const k=calc(), monthly=k.fixed+Math.max(0,k.income-k.fixed-S.save), m=monthly?S.ef/monthly:0;
+  const k=calc(), monthly=Math.max(k.fixed+allocFixed(),k.income-saveAmt()), m=monthly?S.ef/monthly:0;
   return `<div class="card"><h2>🛟 เงินสำรองฉุกเฉิน</h2><div class="answer">${baht(S.ef)} <span class="muted sm">อยู่ได้ ${m.toFixed(1)} เดือน</span></div>
   <div class="track"><i style="width:${Math.min(100,m/S.efMonths*100)}%"></i></div><p class="muted sm" style="margin:8px 0">เป้า ${S.efMonths} เดือน = ${baht(monthly*S.efMonths)}</p><button class="btn sm" data-a="ef">อัปเดตยอด</button></div>
   <div class="card"><h2>เป้าหมาย</h2>${S.goals.length?S.goals.map(g=>{
     const left=Math.max(0,g.target-g.saved), days=g.date?(new Date(g.date+'T23:59')-Date.now())/864e5:0;
-    const hint=!left?'<span class="ok">ถึงเป้าแล้ว 🎉</span>':days>0?'ออมเดือนละ '+baht(left/Math.max(1,Math.ceil(days/30.44))):g.date?'<span class="bad">เลยกำหนดแล้ว</span>':S.save?'ออมตามแผน อีก '+Math.ceil(left/S.save)+' เดือน':'ยังไม่ได้กำหนดวัน';
+    const hint=!left?'<span class="ok">ถึงเป้าแล้ว 🎉</span>':days>0?'ออมเดือนละ '+baht(left/Math.max(1,Math.ceil(days/30.44))):g.date?'<span class="bad">เลยกำหนดแล้ว</span>':saveAmt()?'ออมตามแผน อีก '+Math.ceil(left/saveAmt())+' เดือน':'ยังไม่ได้กำหนดวัน';
     return `<div class="row"><span class="em">${esc(g.emoji)}</span><button class="g" style="text-align:left" data-a="goal" data-p="${g.id}">${esc(g.name)}<span class="track" style="display:block;margin:5px 0"><i style="width:${g.target?Math.min(100,g.saved/g.target*100):0}%"></i></span><small>${baht(g.saved)} / ${baht(g.target)} · ${hint}</small></button><button class="btn sm" data-a="dep" data-p="${g.id}">ออม</button></div>`}).join(''):'<div class="empty">ยังไม่มีเป้าหมาย เช่น เที่ยว ดาวน์รถ หรือคอร์สเรียน</div>'}</div>
   <button class="btn p w" data-a="goal">＋ ตั้งเป้าหมาย</button>`;
 }
@@ -375,6 +421,14 @@ const A={
   colors:()=>open(`<h2>เลือกสีแอพ</h2>${swatches()}<button class="btn p w" style="margin-top:20px" data-a="close">เสร็จแล้ว</button>`),
   pal:(p,el)=>{S.pal=p;save();render();el.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el))},
   slide:()=>{slide=!slide;render()},
+  alloc:()=>{draft=allocs().map(a=>({...a}));allocSheet()},
+  alAdd:()=>{draft.push({id:uid(),name:'',pct:0,save:false});allocSheet();const n=dlg.querySelectorAll('[data-al="name"]');n[n.length-1].focus()},
+  alDel:i=>{draft.splice(+i,1);allocSheet()},
+  saveAlloc:()=>{
+    if(!need(sum(draft,a=>a.pct)<=100.001,'รวมกันเกิน 100%'))return;
+    S.alloc=draft.filter(a=>a.name.trim()||a.pct).map(a=>({...a,name:a.name.trim()||'อื่นๆ'}));done('บันทึกแล้ว');
+  },
+  useAlloc:()=>{S.manual=null;done('คิดจากสัดส่วนแล้ว')},
   close, boing:(p,el)=>el.firstElementChild.animate([{transform:'scale(1)'},{transform:'scale(1.15,.85)'},{transform:'translateY(-18px)'},{transform:'scale(1)'}],{duration:500}),
   upgrade:()=>{
     const ready=PAY.account&&PAY.contact;
@@ -453,7 +507,7 @@ const A={
     const keys=Object.keys(S.history).sort().reverse().slice(0,12);
     open(`<h2>สรุปย้อนหลัง</h2>${keys.length?keys.map(k=>{const h=S.history[k];return `<div class="row"><span class="g">รอบ ${thDate(new Date(k+'T00:00'),{day:'numeric',month:'short',year:'2-digit'})}<small>เข้า ${baht(h.income)} · บิล ${baht(h.fixed)} · ใช้ ${baht(h.spent)}</small></span><b class="${h.left<0?'bad':'ok'}">${baht(h.left)}</b></div>`}).join(''):'<div class="empty">จะมีสรุปเมื่อจบรอบเงินเดือนแรก</div>'}<button class="btn w" style="margin-top:14px" data-a="close">ปิด</button>`);
   },
-  settings:()=>open(`<h2>ตั้งค่า</h2>${field('f-name','ชื่อเล่น',S.name,'maxlength="30"')}${field('f-sal','เงินเดือนสุทธิ (บาท)',S.salary)}${field('f-pay','เงินเดือนออกวันที่ (31 = สิ้นเดือน)',S.payday,'type="number" min="1" max="31"')}${field('f-save','กันไว้ออมต่อเดือน (บาท)',S.save)}
+  settings:()=>open(`<h2>ตั้งค่า</h2>${field('f-name','ชื่อเล่น',S.name,'maxlength="30"')}${field('f-sal','เงินเดือนสุทธิ (บาท)',S.salary)}${field('f-pay','เงินเดือนออกวันที่ (31 = สิ้นเดือน)',S.payday,'type="number" min="1" max="31"')}<button class="btn w" style="margin-top:12px" data-a="alloc">แบ่งเงินเดือนเป็น %</button>
     ${field('f-wd','วันทำงานต่อเดือน',S.workDays,'type="number" min="1" max="31"')}${field('f-hr','ชั่วโมงทำงานต่อวัน',S.hours,'type="number" min="1" max="24"')}
     ${field('f-left','ปรับยอดเงินเหลือใช้รอบนี้ให้ตรงกับจริง (ไม่บังคับ)','')}
     <label>สีแอพ</label>${swatches()}<label>สว่าง / มืด</label>${chips({auto:['🌓','ตามเครื่อง'],light:['☀️','สว่าง'],dark:['🌙','มืด']},S.theme)}
@@ -462,7 +516,7 @@ const A={
     ${foot('saveSet')}<div class="two"><button class="btn" data-a="export">สำรองข้อมูล</button><label class="btn" style="margin:0;color:var(--ink);font-size:15px">กู้ข้อมูล<input id="f-file" type="file" accept=".json,application/json" hidden></label></div><button class="btn del w" data-a="reset">ล้างข้อมูลทั้งหมด</button>`),
   saveSet:()=>{
     const sal=num(val('f-sal'));if(!need(sal,'ใส่เงินเดือน'))return;
-    Object.assign(S,{name:val('f-name'),salary:sal,save:num(val('f-save')),workDays:num(val('f-wd'))||22,hours:num(val('f-hr'))||8,theme:pick,roll:$('#f-roll').checked,noPet:!$('#f-pet').checked});
+    Object.assign(S,{name:val('f-name'),salary:sal,workDays:num(val('f-wd'))||22,hours:num(val('f-hr'))||8,theme:pick,roll:$('#f-roll').checked,noPet:!$('#f-pet').checked});
     const day=Math.min(31,Math.max(1,parseInt(val('f-pay'))||30));
     if(day!==S.payday){S.payday=day;const key=cycle().key;S.bills.forEach(b=>{if(b.paid===S.cycle)b.paid=key});if(S.manual)S.manual.key=key;S.cycle=key}
     const l=val('f-left');if(l!=='')S.manual={key:cycle().key,left:num(l),ts:Date.now()};
@@ -488,6 +542,7 @@ document.addEventListener('change',async e=>{
     if(!d||d.v!==3||!Array.isArray(d.expenses)||!Array.isArray(d.bills))throw 0;
     /* id ถูกใส่ลงใน HTML จึงสร้างใหม่ทั้งหมดเมื่อนำเข้าไฟล์ */
     ['expenses','bills','goals','wishes'].forEach(k=>(d[k]||[]).forEach(x=>x.id=uid()));
+    if(d.alloc)d.alloc=d.alloc.map(a=>({id:uid(),name:String(a.name||''),pct:num(a.pct),save:!!a.save}));
     d.bills.forEach(b=>{if(!KINDS[b.kind])b.kind='bill';if(b.left!==null)b.left=Math.max(0,parseInt(b.left)||0)});
     S=Object.assign(blank(),d);S.efMonths=+S.efMonths||6;S.payday=+S.payday||30;whatIf=null;rollCycle();done('กู้ข้อมูลแล้ว');
   }catch(x){toast('ไฟล์นี้ใช้ไม่ได้')}
