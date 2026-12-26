@@ -103,6 +103,7 @@ dialog h2{font-size:20px;margin-bottom:4px}
 .sw{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}
 .sw button{width:42px;height:42px;border-radius:50%;border:4px solid var(--card);box-shadow:0 0 0 2px var(--line)}
 .sw button.on{box-shadow:0 0 0 3px var(--ink)}
+.wi-bar{display:flex;align-items:center;gap:10px;margin:8px 0}.wi-bar input{flex:1;min-width:0}.wi-bar input:disabled{pointer-events:none}
 </style>
 </head>
 <body>
@@ -126,7 +127,7 @@ const sum=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 const baht=n=>(S.hide?'฿••••':(n<0?'-':'')+'฿'+Math.abs(Math.round(n)).toLocaleString('en-US'));
 
 const blank=()=>({v:3,ready:false,name:'',salary:0,payday:30,save:0,workDays:22,hours:8,theme:'auto',hide:false,roll:false,expenses:[],bills:[],goals:[],wishes:[],ef:0,efMonths:6,savedByNo:0,cycle:'',carry:0,extra:0,manual:null,history:{},caps:{},confirmed:'',trial:'',noPet:false,pal:'mint'});
-let S=blank(), tab='home', whatIf=null, store=null;
+let S=blank(), tab='home', whatIf=null, slide=false, store=null;
 
 /* ---------- รอบเงินเดือน ---------- */
 const payOn=(y,m)=>new Date(y,m,Math.min(S.payday,new Date(y,m+1,0).getDate()));
@@ -299,7 +300,7 @@ function vHome(){
     <div class="split sub"><span>ใช้ไป ${baht(k.used)}</span><span>${k.left<0?'ติดลบ':'เหลือ'} ${baht(Math.abs(k.left))}</span></div></div>
   ${paid()?'':`<button class="card" data-a="upgrade" style="display:block;width:100%;padding:11px;text-align:center"><b>⭐ ${proText()}</b> <span class="muted sm">· ดูแพ็กเกจ</span></button>`}
   <div class="tiles"><button class="tile" data-a="settings"><small>เงินเข้า</small><b>${baht(k.income)}</b></button><button class="tile" data-a="tab" data-p="bill"><small>บิล/ผ่อน</small><b>${baht(k.fixed)}</b></button><button class="tile" data-a="settings"><small>กันไว้ออม</small><b>${baht(S.save)}</b></button></div>
-  ${pro()?`<div class="card"><h2>ลองเลื่อน: ถ้าใช้วันละ <span id="wi-v"></span></h2><input id="wi" type="range" min="0" max="${max}" step="10" value="${whatIf}" aria-label="ใช้จ่ายต่อวัน"><div id="wi-out"></div>${k.avg!==null?`<p class="muted sm">รอบนี้คุณใช้เฉลี่ยวันละ ${baht(k.avg)}</p>`:''}</div>`:`<button class="card" data-a="upgrade" style="display:block;width:100%;text-align:left"><h2>🔒 ลองเลื่อนดูว่าเงินจะหมดวันไหน</h2><span class="muted sm">ฟีเจอร์ PRO</span></button>`}
+  ${pro()?`<div class="card"><h2>ลองเลื่อน: ถ้าใช้วันละ <span id="wi-v"></span></h2><label for="wi-n" style="margin-top:0">พิมพ์จำนวนเงินต่อวัน (บาท)</label><input id="wi-n" class="in money" inputmode="decimal" autocomplete="off" value="${whatIf}"><div class="wi-bar"><input id="wi" type="range" min="0" max="${max}" step="10" value="${whatIf}" aria-label="หลอดใช้จ่ายต่อวัน" ${slide?'':'disabled'}><button class="btn sm" data-a="slide" aria-pressed="${slide}">${slide?'🔓 ล็อกหลอด':'🔒 ปลดล็อก'}</button></div><div id="wi-out"></div>${k.avg!==null?`<p class="muted sm">รอบนี้คุณใช้เฉลี่ยวันละ ${baht(k.avg)}</p>`:''}</div>`:`<button class="card" data-a="upgrade" style="display:block;width:100%;text-align:left"><h2>🔒 ลองเลื่อนดูว่าเงินจะหมดวันไหน</h2><span class="muted sm">ฟีเจอร์ PRO</span></button>`}
   ${due.length?`<div class="card"><div class="split"><h2>บิลที่ยังไม่จ่าย</h2><button class="btn sm" data-a="tab" data-p="bill">ดูทั้งหมด</button></div>${[...due].sort((a,b)=>dueDate(a,k.c)-dueDate(b,k.c)).slice(0,3).map(b=>billRow(b,k.c)).join('')}</div>`:''}
   ${cats.length?`<div class="card"><h2>รอบนี้หมดไปกับอะไร</h2>${cats.map(([id,v])=>{const cap=S.caps[id];return `<button class="row" data-a="cap" data-p="${id}"><span class="em">${CATS[id][0]}</span><span class="g">${CATS[id][1]}<span class="track ${cap&&v>cap?'over':''}" style="display:block;margin-top:5px"><i style="width:${Math.min(100,v/(cap||k.spent||1)*100)}%"></i></span><small>${cap?'เพดาน '+baht(cap):'แตะเพื่อตั้งเพดาน'}</small></span><b>${baht(v)}</b></button>`}).join('')}</div>`:''}
   <div class="card"><div class="split"><h2>รายการล่าสุด</h2><button class="btn sm" data-a="history">สรุปย้อนหลัง</button></div>${recent.length?recent.map(e=>`<button class="row" data-a="exp" data-p="${e.id}"><span class="em">${(CATS[e.cat]||CATS.other)[0]}</span><span class="g">${esc(e.note||(CATS[e.cat]||CATS.other)[1])}<small>${thDate(new Date(e.date+'T00:00'))}</small></span><b>${baht(e.amt)}</b></button>`).join(''):'<div class="empty">ยังไม่มีรายการ กด “จดรายจ่าย” ได้เลย</div>'}</div>`;
@@ -373,6 +374,7 @@ const val=id=>$('#'+id).value.trim();
 const A={
   colors:()=>open(`<h2>เลือกสีแอพ</h2>${swatches()}<button class="btn p w" style="margin-top:20px" data-a="close">เสร็จแล้ว</button>`),
   pal:(p,el)=>{S.pal=p;save();render();el.parentNode.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===el))},
+  slide:()=>{slide=!slide;render()},
   close, boing:(p,el)=>el.firstElementChild.animate([{transform:'scale(1)'},{transform:'scale(1.15,.85)'},{transform:'translateY(-18px)'},{transform:'scale(1)'}],{duration:500}),
   upgrade:()=>{
     const ready=PAY.account&&PAY.contact;
@@ -389,7 +391,7 @@ const A={
     if(!need(until>=ymd(today()),'โค้ดนี้หมดอายุแล้ว'))return;
     lsStr('sbp_code',code);proUntil=until;done('ปลดล็อกแล้ว ขอบคุณนะ 💜');
   },
-  tab:p=>{tab=p;render();scrollTo(0,0)}, hide:()=>{S.hide=!S.hide;save();render()},
+  tab:p=>{tab=p;slide=false;render();scrollTo(0,0)}, hide:()=>{S.hide=!S.hide;save();render()},
   pick:(p,el)=>{pick=p;el.parentNode.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===el))},
   start:()=>{
     const sal=num(val('s-sal'));if(!need(sal,'ใส่เงินเดือนก่อน'))return;
@@ -475,7 +477,10 @@ const A={
   doReset:()=>{S=blank();whatIf=null;tab='home';try{localStorage.removeItem(OLD_KEY)}catch(e){}done()}
 };
 document.addEventListener('click',e=>{const el=e.target.closest('[data-a]');if(el){A[el.dataset.a](el.dataset.p||'',el)}else if(e.target===dlg)close()});
-document.addEventListener('input',e=>{if(e.target.id==='wi'){whatIf=+e.target.value;drawWhatIf()}});
+document.addEventListener('input',e=>{
+  if(e.target.id==='wi'){whatIf=+e.target.value;$('#wi-n').value=whatIf;drawWhatIf()}
+  if(e.target.id==='wi-n'){whatIf=num(e.target.value);const r=$('#wi');r.max=Math.max(+r.max,whatIf);r.value=whatIf;drawWhatIf()}
+});
 document.addEventListener('change',async e=>{
   if(e.target.id!=='f-file'||!e.target.files[0])return;
   try{
